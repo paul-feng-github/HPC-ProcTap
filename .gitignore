@@ -1,0 +1,10 @@
+# Rust build artifacts
+target/
+
+# Pre-compiled binaries (moved to docker build stage)
+hpc-stacktap-arm64
+hpc-stacktap-arm64.tar
+py-spy
+
+# Local configuration/logs
+*.log
