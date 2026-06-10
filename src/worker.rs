@@ -7,7 +7,7 @@ use tokio::net::TcpStream;
 use bytes::Bytes;
 
 /// Runs the Worker, connecting to the master, listening for commands, and sending data.
-pub async fn run_worker(master_addr: SocketAddr, worker_id: String, gpu_id: u32) -> Result<()> {
+pub async fn run_worker(master_addr: SocketAddr, worker_id: String, _gpu_id: u32) -> Result<()> {
     let socket = loop {
         match TcpStream::connect(master_addr).await {
             Ok(s) => break s,
@@ -20,8 +20,8 @@ pub async fn run_worker(master_addr: SocketAddr, worker_id: String, gpu_id: u32)
     println!("Worker {} connected to master at {}", worker_id, master_addr);
 
     let tree = crate::discovery::tree::AncestryTree::new();
-    crate::discovery::tree::AncestryTree::start_refresh_loop(tree.clone(), gpu_id);
-    println!("Initialized Singleton Ancestry Tree background refresh for GPU {}", gpu_id);
+    crate::discovery::tree::AncestryTree::start_refresh_loop(tree.clone());
+    println!("Initialized Ancestry Tree background refresh for all GPUs on node");
 
 
     let framed = wrap_socket(socket);
@@ -67,7 +67,6 @@ pub async fn run_worker(master_addr: SocketAddr, worker_id: String, gpu_id: u32)
                                     println!("Skipping dead PID {}", pid);
                                     continue;
                                 }
-                                println!("Capturing stack for PID {}", pid);
                                 match crate::trace::capture_all_stacks(pid) {
                                     Ok(mut trace) => {
                                         // Apply regex filter if present

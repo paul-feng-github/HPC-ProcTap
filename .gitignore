@@ -8,3 +8,5 @@ py-spy
 
 # Local configuration/logs
 *.log
+SYNC_AND_GIT_WORKFLOW.md
+BUILD_INSTRUCTIONS.md
