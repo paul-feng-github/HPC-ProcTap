@@ -57,7 +57,7 @@ pub async fn run_worker(master_addr: SocketAddr, worker_id: String, gpu_id: u32)
                         Message::Command(SnoopCommand::CaptureStack { request_id, regex_filter }) => {
                             println!("Received command to capture stack trace (req_id: {})", request_id);
                             
-                            let current_pids = tree.read().unwrap().target_pids.clone();
+                            let current_pids = tree.read().unwrap().get_all_pids();
                             if current_pids.is_empty() {
                                 println!("Ancestry Tree is currently empty, ignoring capture command.");
                             }
@@ -112,9 +112,37 @@ pub async fn run_worker(master_addr: SocketAddr, worker_id: String, gpu_id: u32)
             }
             Some((parent_tgid, child_tgid)) = fork_rx.recv() => {
                 let mut tree_lock = tree.write().unwrap();
-                if tree_lock.target_pids.contains(&parent_tgid) && !tree_lock.target_pids.contains(&child_tgid) {
+                if tree_lock.contains(parent_tgid) && !tree_lock.contains(child_tgid) {
                     println!("eBPF Netlink Tracer: Detected ephemeral child {} spawned by parent {}", child_tgid, parent_tgid);
-                    tree_lock.target_pids.push(child_tgid);
+                    tree_lock.add_node(child_tgid, Some(parent_tgid));
+                    
+                    // Drop lock before blocking capture to avoid deadlocks
+                    drop(tree_lock);
+                    
+                    println!("Capturing parent stack at fork time for PID {}", parent_tgid);
+                    match crate::trace::capture_all_stacks(parent_tgid) {
+                        Ok(trace) => {
+                            let msg = Message::StackTrace {
+                                worker_id: worker_id.clone(),
+                                // Use max - child_tgid to distinguish from timestamp-based request IDs
+                                request_id: u64::MAX - (child_tgid as u64),
+                                rank: crate::discovery::procfs::get_rank_from_env(parent_tgid).unwrap_or(0),
+                                target_pid: parent_tgid,
+                                timestamp: trace.timestamp,
+                                threads: trace.threads,
+                            };
+                            if let Ok(msg_bytes) = bincode::serialize(&msg) {
+                                if let Err(e) = sink.send(Bytes::from(msg_bytes)).await {
+                                    println!("Failed to send fork stack trace to master for PID {}: {}", parent_tgid, e);
+                                } else {
+                                    println!("Sent fork stack trace to master for parent PID {}", parent_tgid);
+                                }
+                            }
+                        }
+                        Err(e) => {
+                            println!("Failed to capture parent stack trace at fork time for PID {}: {}", parent_tgid, e);
+                        }
+                    }
                 }
             }
         }

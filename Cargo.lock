@@ -754,6 +754,7 @@ dependencies = [
  "bytes",
  "chrono",
  "futures",
+ "libc",
  "memmap2",
  "nix",
  "nvml-wrapper",
