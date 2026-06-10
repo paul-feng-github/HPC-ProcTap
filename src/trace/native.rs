@@ -60,32 +60,21 @@ fn capture_thread_stack(
 
         let mut addrs = Vec::new();
 
-        #[cfg(target_arch = "aarch64")]
-        {
-            if let Ok(regs) = ptrace::getregs(target_tid) {
-                let mut fp = regs.regs[29]; // x29 is frame pointer
-                let pc = regs.pc;
-                
-                addrs.push(pc);
-                
-                let mut depth = 0;
-                while fp != 0 && depth < 20 {
-                    match ptrace::read(target_tid, fp as *mut std::ffi::c_void) {
-                        Ok(next_fp) => {
-                            match ptrace::read(target_tid, (fp + 8) as *mut std::ffi::c_void) {
-                                Ok(ret_addr) => {
-                                    addrs.push(ret_addr as u64);
-                                    fp = next_fp as u64;
-                                    depth += 1;
-                                }
-                                Err(_) => break,
-                            }
-                        }
-                        Err(_) => break,
-                    }
+        // Use libunwind (via unwind crate) instead of manual frame-pointer walking
+        // This makes it portable across architectures and robust to FPO (Frame Pointer Omission)
+        let state = unwind::PTraceState::new(tid as u32)?;
+        let address_space = unwind::AddressSpace::new(unwind::Accessors::ptrace(), unwind::Byteorder::DEFAULT)?;
+        if let Ok(mut cursor) = unwind::Cursor::remote(&address_space, &state) {
+            loop {
+                if let Ok(ip) = cursor.register(unwind::RegNum::IP) {
+                    addrs.push(ip as u64);
+                }
+                if !cursor.step()? {
+                    break;
                 }
             }
         }
+
         Ok(addrs)
     })();
 

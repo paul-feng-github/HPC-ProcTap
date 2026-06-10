@@ -19,4 +19,7 @@ object = "0.39"
 memmap2 = "0.9"
 chrono = "0.4"
 regex = "1.10"
+py-spy = { version = "0.4", default-features = false }
+nvml-wrapper = "0.9"
+unwind = { version = "0.4", features = ["ptrace"] }
 

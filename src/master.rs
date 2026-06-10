@@ -36,11 +36,12 @@ pub async fn run_master(listen_addr: SocketAddr, continuous_interval: Option<u64
         loop {
             sigusr1.recv().await;
             let req_id = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_secs();
+            let regex_filter = if filter_idle { Some(r"(?i)idle".to_string()) } else { None };
             println!("Received SIGUSR1, triggering stack trace capture on all workers (req_id: {})...", req_id);
             let mut workers_guard = workers_clone.lock().await;
             for (worker_id, tx) in workers_guard.iter_mut() {
                 println!("Sending command to {}", worker_id);
-                if let Err(e) = tx.send(Message::Command(SnoopCommand::CaptureStack { request_id: req_id, regex_filter: None })).await {
+                if let Err(e) = tx.send(Message::Command(SnoopCommand::CaptureStack { request_id: req_id, regex_filter: regex_filter.clone() })).await {
                     println!("Failed to send to worker {}: {}", worker_id, e);
                 }
             }
@@ -58,10 +59,11 @@ pub async fn run_master(listen_addr: SocketAddr, continuous_interval: Option<u64
             loop {
                 timer.tick().await;
                 let req_id = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_secs();
+                let regex_filter = if filter_idle { Some(r"(?i)idle".to_string()) } else { None };
                 println!("Continuous mode: triggering stack trace capture on all workers (req_id: {})...", req_id);
                 let mut workers_guard = workers_clone.lock().await;
                 for (worker_id, tx) in workers_guard.iter_mut() {
-                    if let Err(e) = tx.send(Message::Command(SnoopCommand::CaptureStack { request_id: req_id, regex_filter: None })).await {
+                    if let Err(e) = tx.send(Message::Command(SnoopCommand::CaptureStack { request_id: req_id, regex_filter: regex_filter.clone() })).await {
                         println!("Failed to send to worker {}: {}", worker_id, e);
                     }
                 }
@@ -71,54 +73,43 @@ pub async fn run_master(listen_addr: SocketAddr, continuous_interval: Option<u64
 
     // Spawn aggregator task
     tokio::spawn(async move {
-        let mut collected_traces: Vec<TraceResult> = Vec::new();
-        let mut last_received = std::time::SystemTime::now();
+        let mut collected_traces: HashMap<u64, (std::time::SystemTime, Vec<TraceResult>)> = HashMap::new();
         
         loop {
             tokio::select! {
                 Some(trace) = trace_rx.recv() => {
-                    collected_traces.push(trace);
-                    last_received = std::time::SystemTime::now();
+                    let entry = collected_traces.entry(trace.request_id).or_insert_with(|| (std::time::SystemTime::now(), Vec::new()));
+                    entry.0 = std::time::SystemTime::now();
+                    entry.1.push(trace);
                 }
                 _ = tokio::time::sleep(tokio::time::Duration::from_secs(2)) => {
-                    if !collected_traces.is_empty() && last_received.elapsed().unwrap().as_secs() >= 2 {
-                        println!("\n=== Aggregated Stack Trace Summary ===");
-                        println!("Collected traces from {} workers", collected_traces.len());
+                    let now = std::time::SystemTime::now();
+                    let mut to_process = Vec::new();
+                    
+                    for (req_id, (last_recv, _)) in collected_traces.iter() {
+                        if now.duration_since(*last_recv).unwrap().as_secs() >= 2 {
+                            to_process.push(*req_id);
+                        }
+                    }
+                    
+                    for req_id in to_process {
+                        let (_, traces) = collected_traces.remove(&req_id).unwrap();
+                        println!("\n=== Aggregated Stack Trace Summary (ReqID: {}) ===", req_id);
+                        println!("Collected traces from {} workers", traces.len());
                         
                         let mut stack_groups: std::collections::HashMap<Vec<String>, Vec<u32>> = std::collections::HashMap::new();
-                        let mut filtered_count = 0;
                         
-                        for trace in &collected_traces {
+                        for trace in &traces {
                             let target_thread = trace.threads.iter().find(|t| t.tid == trace.target_pid)
                                 .or_else(|| trace.threads.first());
                             
                             if let Some(thread) = target_thread {
                                 let mut full_stack = Vec::new();
-                                let mut is_idle = false;
-                                // Reverse Python stack to get caller first (assuming py-spy gives callee first)
+                                // Reverse Python stack to get caller first
                                 for frame in thread.py_stack.iter().rev() {
-                                    let desc = frame.description.trim();
-                                    if desc.starts_with("Thread ") {
-                                        let parts: Vec<&str> = desc.split_whitespace().collect();
-                                        if parts.len() >= 2 && parts[1].trim_end_matches(':').chars().all(|c| c.is_digit(10)) {
-                                            let rest = if parts.len() > 2 {
-                                                format!(" {}", parts[2..].join(" "))
-                                            } else {
-                                                "".to_string()
-                                            };
-                                            let normalized = format!("Thread{}", rest);
-                                            if normalized.contains("(idle)") {
-                                                is_idle = true;
-                                            }
-                                            full_stack.push(format!("[Py] {}", normalized));
-                                        } else {
-                                            full_stack.push(format!("[Py] {}", desc));
-                                        }
-                                    } else {
-                                        full_stack.push(format!("[Py] {}", desc));
-                                    }
+                                    full_stack.push(format!("[Py] {}", frame.description.trim()));
                                 }
-                                // Reverse Native stack to get caller first (assuming backtrace gives callee first)
+                                // Reverse Native stack to get caller first
                                 for frame in thread.native_stack.iter().rev() {
                                     let desc = frame.description.trim();
                                     let desc = if desc.starts_with("0x") {
@@ -134,16 +125,8 @@ pub async fn run_master(listen_addr: SocketAddr, continuous_interval: Option<u64
                                     full_stack.push(format!("[Native] {}", desc));
                                 }
                                 
-                                if filter_idle && is_idle {
-                                    filtered_count += 1;
-                                    continue;
-                                }
-                                
                                 stack_groups.entry(full_stack).or_default().push(trace.rank);
                             }
-                        }
-                        if filtered_count > 0 {
-                            println!("Filtered {} idle traces", filtered_count);
                         }
                         
                         for (stack, ranks) in &stack_groups {
@@ -159,8 +142,6 @@ pub async fn run_master(listen_addr: SocketAddr, continuous_interval: Option<u64
                             println!("{} {}", stack_str, ranks.len());
                         }
                         println!("=== End Flame Graph Data ===");
-                        
-                        collected_traces.clear();
                     }
                 }
             }

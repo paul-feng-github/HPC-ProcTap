@@ -24,5 +24,8 @@ rust_binary(
         "//third_party/rust/memmap2/v0_9:memmap2",
         "//third_party/rust/chrono/v0_4:chrono",
         "//third_party/rust/regex/v1:regex",
+        "//third_party/rust/nvml_wrapper/v0_9:nvml_wrapper",
+        "//third_party/rust/unwind/v0_4:unwind",
+        "//third_party/rust/py_spy/v0_3:py_spy",
     ],
 )

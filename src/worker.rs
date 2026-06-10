@@ -1,14 +1,10 @@
 use crate::ipc::protocol::{Message, SnoopCommand};
 use crate::ipc::transport::wrap_socket;
-use crate::discovery::procfs::discover_ancestry_tree;
 use anyhow::Result;
 use futures::{SinkExt, StreamExt};
 use std::net::SocketAddr;
 use tokio::net::TcpStream;
 use bytes::Bytes;
-use std::time::{SystemTime, UNIX_EPOCH};
-
-// Removed unused get_rank_from_environ
 
 /// Runs the Worker, connecting to the master, listening for commands, and sending data.
 pub async fn run_worker(master_addr: SocketAddr, worker_id: String, gpu_id: u32) -> Result<()> {
@@ -27,11 +23,20 @@ pub async fn run_worker(master_addr: SocketAddr, worker_id: String, gpu_id: u32)
     println!("GPU ID is {}, attempting auto-discovery of target rank...", gpu_id);
     loop {
         let mut found = false;
+        
+        // Use NVML first
+        if let Ok(pid) = crate::discovery::nvml::NvmlDiscovery::get_pid_for_gpu(gpu_id) {
+            println!("Auto-discovered target PID {} via NVML for GPU {}", pid, gpu_id);
+            target_pids.push(pid);
+            found = true;
+            break;
+        }
+
         let pids = crate::discovery::procfs::find_all_target_pids("python", "nemo");
         for pid in pids {
             if let Some(local_rank) = crate::discovery::procfs::get_local_rank_from_env(pid) {
                 if local_rank == gpu_id {
-                    println!("Auto-discovered target PID {} for GPU {}", pid, gpu_id);
+                    println!("Auto-discovered target PID {} for GPU {} via procfs", pid, gpu_id);
                     target_pids.push(pid);
                     found = true;
                     break;
