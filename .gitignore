@@ -8,3 +8,7 @@ py-spy
 
 # Local configuration/logs
 *.log
+
+# Documentation files not meant for Git
+BUILD_INSTRUCTIONS.md
+SYNC_AND_GIT_WORKFLOW.md

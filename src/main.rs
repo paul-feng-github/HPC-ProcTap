@@ -7,6 +7,7 @@ pub mod discovery;
 pub mod master;
 pub mod worker;
 pub mod trace;
+pub mod ebpf;
 
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {

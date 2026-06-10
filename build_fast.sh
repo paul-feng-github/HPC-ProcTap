@@ -14,5 +14,5 @@ docker run --rm -v $(pwd):/app -w /app rust:latest bash -c "
 "
 
 echo "Building and pushing docker image..."
-docker buildx build --platform linux/arm64 -f Dockerfile.cross -t us-central1-docker.pkg.dev/supercomputer-testing/paulfeng/hpc-stacktap:v20 --push .
+docker buildx build --platform linux/arm64 -f Dockerfile.cross -t us-central1-docker.pkg.dev/supercomputer-testing/paulfeng/hpc-stacktap:v21 --push .
 echo "Done!"

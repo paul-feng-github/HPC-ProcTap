@@ -1,5 +1,6 @@
 pub mod procfs;
 pub mod nvml;
+pub mod tree;
 
 pub trait HardwareDiscovery {
     /// Discovers root PIDs associated with the target hardware (e.g., GPUs or TPUs).
