@@ -95,7 +95,18 @@ impl AncestryTree {
                 {
                     let mut lock = tree.write().unwrap();
                     for pid in new_pids {
-                        if !lock.contains(pid) {
+                        if let Some(root_node) = crate::discovery::procfs::discover_ancestry_tree(pid) {
+                            fn add_recursive(tree: &mut AncestryTree, node: &crate::ipc::protocol::ProcessNode, parent_pid: Option<u32>) {
+                                if !tree.contains(node.pid) {
+                                    println!("AncestryTree Background Refresh: Adding PID {}", node.pid);
+                                    tree.add_node(node.pid, parent_pid);
+                                }
+                                for child in &node.children {
+                                    add_recursive(tree, child, Some(node.pid));
+                                }
+                            }
+                            add_recursive(&mut lock, &root_node, None);
+                        } else if !lock.contains(pid) {
                             println!("AncestryTree Background Refresh: Found new root PID {}", pid);
                             lock.add_node(pid, None);
                         }
