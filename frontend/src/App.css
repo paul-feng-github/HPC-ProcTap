@@ -1,0 +1,104 @@
+.min-h-screen {
+  min-height: 100vh;
+}
+.bg-slate-900 {
+  background-color: #0f172a;
+}
+.text-slate-100 {
+  color: #f1f5f9;
+}
+.p-8 {
+  padding: 2rem;
+}
+.font-sans {
+  font-family: ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, "Noto Sans", sans-serif, "Apple Color Emoji", "Segoe UI Emoji", "Segoe UI Symbol", "Noto Color Emoji";
+}
+.mb-8 {
+  margin-bottom: 2rem;
+}
+.text-3xl {
+  font-size: 1.875rem;
+  line-height: 2.25rem;
+}
+.font-bold {
+  font-weight: 700;
+}
+.flex {
+  display: flex;
+}
+.items-center {
+  align-items: center;
+}
+.gap-3 {
+  gap: 0.75rem;
+}
+.gap-2 {
+  gap: 0.5rem;
+}
+.w-8 {
+  width: 2rem;
+}
+.h-8 {
+  height: 2rem;
+}
+.w-5 {
+  width: 1.25rem;
+}
+.h-5 {
+  height: 1.25rem;
+}
+.text-blue-500 {
+  color: #3b82f6;
+}
+.text-slate-400 {
+  color: #94a3b8;
+}
+.mt-2 {
+  margin-top: 0.5rem;
+}
+.text-lg {
+  font-size: 1.125rem;
+  line-height: 1.75rem;
+}
+.bg-slate-800 {
+  background-color: #1e293b;
+}
+.rounded-xl {
+  border-radius: 0.75rem;
+}
+.p-6 {
+  padding: 1.5rem;
+}
+.shadow-2xl {
+  box-shadow: 0 25px 50px -12px rgba(0, 0, 0, 0.25);
+}
+.border {
+  border-width: 1px;
+}
+.border-slate-700 {
+  border-color: #334155;
+}
+.mb-4 {
+  margin-bottom: 1rem;
+}
+.text-xl {
+  font-size: 1.25rem;
+  line-height: 1.75rem;
+}
+.font-semibold {
+  font-weight: 600;
+}
+.w-full {
+  width: 100%;
+}
+.overflow-x-auto {
+  overflow-x: auto;
+}
+.h-auto {
+  height: auto;
+}
+
+body {
+  margin: 0;
+  background-color: #0f172a;
+}

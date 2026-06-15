@@ -80,11 +80,13 @@ pub async fn run_worker(master_addr: SocketAddr, worker_id: String, _gpu_id: u32
                                             }
                                         }
 
+                                        let parent_pid = tree.read().unwrap().get_parent(pid);
                                         let msg = Message::StackTrace {
                                             worker_id: worker_id.clone(),
                                             request_id,
                                             rank: crate::discovery::procfs::get_rank_from_env(pid).unwrap_or(0),
                                             target_pid: pid,
+                                            parent_pid,
                                             timestamp: trace.timestamp,
                                             threads: trace.threads,
                                         };
@@ -118,6 +120,17 @@ pub async fn run_worker(master_addr: SocketAddr, worker_id: String, _gpu_id: u32
                     // Drop lock before blocking capture to avoid deadlocks
                     drop(tree_lock);
                     
+                    // Stream Fork Event
+                    let fork_msg = Message::ForkDetected {
+                        worker_id: worker_id.clone(),
+                        timestamp: std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_secs(),
+                        parent_pid: parent_tgid,
+                        child_pid: child_tgid,
+                    };
+                    if let Ok(fork_bytes) = bincode::serialize(&fork_msg) {
+                        let _ = sink.send(Bytes::from(fork_bytes)).await;
+                    }
+                    
                     println!("Capturing parent stack at fork time for PID {}", parent_tgid);
                     match crate::trace::capture_all_stacks(parent_tgid) {
                         Ok(trace) => {
@@ -127,6 +140,7 @@ pub async fn run_worker(master_addr: SocketAddr, worker_id: String, _gpu_id: u32
                                 request_id: u64::MAX - (child_tgid as u64),
                                 rank: crate::discovery::procfs::get_rank_from_env(parent_tgid).unwrap_or(0),
                                 target_pid: parent_tgid,
+                                parent_pid: tree.read().unwrap().get_parent(parent_tgid),
                                 timestamp: trace.timestamp,
                                 threads: trace.threads,
                             };

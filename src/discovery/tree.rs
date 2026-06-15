@@ -25,6 +25,10 @@ impl AncestryTree {
         self.nodes.keys().copied().collect()
     }
 
+    pub fn get_parent(&self, pid: u32) -> Option<u32> {
+        self.nodes.get(&pid).and_then(|n| n.parent_pid)
+    }
+
     pub fn contains(&self, pid: u32) -> bool {
         self.nodes.contains_key(&pid)
     }

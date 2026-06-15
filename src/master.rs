@@ -17,8 +17,21 @@ pub struct TraceResult {
     pub request_id: u64,
     pub rank: u32,
     pub target_pid: u32,
+    pub parent_pid: Option<u32>,
     pub threads: Vec<crate::ipc::protocol::ThreadTrace>,
 }
+
+#[derive(Debug)]
+pub enum DbMessage {
+    Trace(TraceResult),
+    ForkEvent {
+        worker_id: String,
+        timestamp: u64,
+        parent_pid: u32,
+        child_pid: u32,
+    }
+}
+
 
 /// Runs the Master server, listening for worker connections and logging received data.
 pub async fn run_master(listen_addr: SocketAddr, continuous_interval: Option<u64>, filter_idle: bool) -> Result<()> {
@@ -27,7 +40,14 @@ pub async fn run_master(listen_addr: SocketAddr, continuous_interval: Option<u64
 
     let workers: Arc<Mutex<HashMap<String, mpsc::Sender<Message>>>> = Arc::new(Mutex::new(HashMap::new()));
     
-    let (trace_tx, mut trace_rx) = mpsc::channel::<TraceResult>(100);
+    let (db_tx, mut db_rx) = mpsc::channel::<DbMessage>(1000);
+    
+    // Spawn Web API Server
+    let db_path = "master_traces.sqlite".to_string();
+    tokio::spawn(async move {
+        crate::server::api::start_server(db_path, 3000).await;
+    });
+
     
     // Spawn signal handler for SIGUSR1
     let workers_clone = workers.clone();
@@ -73,75 +93,19 @@ pub async fn run_master(listen_addr: SocketAddr, continuous_interval: Option<u64
 
     // Spawn aggregator task
     tokio::spawn(async move {
-        let mut collected_traces: HashMap<u64, (std::time::SystemTime, Vec<TraceResult>)> = HashMap::new();
-        
-        loop {
-            tokio::select! {
-                Some(trace) = trace_rx.recv() => {
-                    let entry = collected_traces.entry(trace.request_id).or_insert_with(|| (std::time::SystemTime::now(), Vec::new()));
-                    entry.0 = std::time::SystemTime::now();
-                    entry.1.push(trace);
-                }
-                _ = tokio::time::sleep(tokio::time::Duration::from_secs(2)) => {
-                    let now = std::time::SystemTime::now();
-                    let mut to_process = Vec::new();
-                    
-                    for (req_id, (last_recv, _)) in collected_traces.iter() {
-                        if now.duration_since(*last_recv).unwrap().as_secs() >= 2 {
-                            to_process.push(*req_id);
-                        }
+        let mut db = crate::storage::db::TraceDb::new("master_traces.sqlite").expect("Failed to initialize SQLite DB");
+        println!("Database initialized at master_traces.sqlite");
+
+        while let Some(msg) = db_rx.recv().await {
+            match msg {
+                DbMessage::Trace(trace) => {
+                    if let Err(e) = db.insert_trace(&trace) {
+                        println!("Failed to insert trace into DB: {}", e);
                     }
-                    
-                    for req_id in to_process {
-                        let (_, traces) = collected_traces.remove(&req_id).unwrap();
-                        println!("\n=== Aggregated Stack Trace Summary (ReqID: {}) ===", req_id);
-                        println!("Collected traces from {} workers", traces.len());
-                        
-                        let mut stack_groups: std::collections::HashMap<Vec<String>, Vec<u32>> = std::collections::HashMap::new();
-                        
-                        for trace in &traces {
-                            let target_thread = trace.threads.iter().find(|t| t.tid == trace.target_pid)
-                                .or_else(|| trace.threads.first());
-                            
-                            if let Some(thread) = target_thread {
-                                let mut full_stack = Vec::new();
-                                // Reverse Python stack to get caller first
-                                for frame in thread.py_stack.iter().rev() {
-                                    full_stack.push(format!("[Py] {}", frame.description.trim()));
-                                }
-                                // Reverse Native stack to get caller first
-                                for frame in thread.native_stack.iter().rev() {
-                                    let desc = frame.description.trim();
-                                    let desc = if desc.starts_with("0x") {
-                                        let parts: Vec<&str> = desc.split_whitespace().collect();
-                                        if parts.len() > 1 {
-                                            parts[1..].join(" ")
-                                        } else {
-                                            "[Unknown Address]".to_string()
-                                        }
-                                    } else {
-                                        desc.to_string()
-                                    };
-                                    full_stack.push(format!("[Native] {}", desc));
-                                }
-                                
-                                stack_groups.entry(full_stack).or_default().push(trace.rank);
-                            }
-                        }
-                        
-                        for (stack, ranks) in &stack_groups {
-                            println!("\n{} workers (Ranks {:?}) at stack:", ranks.len(), ranks);
-                            for frame in stack {
-                                println!("  {}", frame);
-                            }
-                        }
-                        
-                        println!("\n=== Flame Graph Data (Collapsed) ===");
-                        for (stack, ranks) in stack_groups {
-                            let stack_str = stack.join(";");
-                            println!("{} {}", stack_str, ranks.len());
-                        }
-                        println!("=== End Flame Graph Data ===");
+                }
+                DbMessage::ForkEvent { worker_id, timestamp, parent_pid, child_pid } => {
+                    if let Err(e) = db.log_lifecycle_event(timestamp, &worker_id, "FORK", parent_pid, child_pid) {
+                        println!("Failed to log fork event into DB: {}", e);
                     }
                 }
             }
@@ -158,11 +122,11 @@ pub async fn run_master(listen_addr: SocketAddr, continuous_interval: Option<u64
         println!("Worker connected from {}", addr);
 
         let workers_clone = workers.clone();
-        tokio::spawn(handle_worker(socket, workers_clone, trace_tx.clone()));
+        tokio::spawn(handle_worker(socket, workers_clone, db_tx.clone()));
     }
 }
 
-async fn handle_worker(socket: TcpStream, workers: Arc<Mutex<HashMap<String, mpsc::Sender<Message>>>>, trace_tx: mpsc::Sender<TraceResult>) {
+async fn handle_worker(socket: TcpStream, workers: Arc<Mutex<HashMap<String, mpsc::Sender<Message>>>>, db_tx: mpsc::Sender<DbMessage>) {
     let framed = wrap_socket(socket);
     let (mut sink, mut stream) = framed.split();
 
@@ -204,14 +168,15 @@ async fn handle_worker(socket: TcpStream, workers: Arc<Mutex<HashMap<String, mps
                     println!("\n--- Process Tree from Worker {} (Timestamp: {}) ---", worker_id, timestamp);
                     crate::discovery::procfs::log_tree(&tree, 1);
                 }
-                Message::StackTrace { worker_id, request_id, rank, target_pid, timestamp, threads } => {
-                    let _ = trace_tx.send(TraceResult {
+                Message::StackTrace { worker_id, request_id, rank, target_pid, parent_pid, timestamp, threads } => {
+                    let _ = db_tx.send(DbMessage::Trace(TraceResult {
                         worker_id: worker_id.clone(),
                         request_id,
                         rank,
                         target_pid,
+                        parent_pid,
                         threads: threads.clone(),
-                    }).await;
+                    })).await;
 
                     let dt = DateTime::<Utc>::from_timestamp(timestamp as i64, 0)
                         .map(|dt| dt.to_rfc3339())
@@ -235,6 +200,15 @@ async fn handle_worker(socket: TcpStream, workers: Arc<Mutex<HashMap<String, mps
                             }
                         }
                     }
+                }
+                Message::ForkDetected { worker_id, timestamp, parent_pid, child_pid } => {
+                    println!("[eBPF Event] Worker {} detected fork at {}: Parent {} spawned {}", worker_id, timestamp, parent_pid, child_pid);
+                    let _ = db_tx.send(DbMessage::ForkEvent {
+                        worker_id,
+                        timestamp,
+                        parent_pid,
+                        child_pid,
+                    }).await;
                 }
                 _ => {
                     println!("Received other message: {:?}", msg);

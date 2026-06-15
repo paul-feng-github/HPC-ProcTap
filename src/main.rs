@@ -8,6 +8,8 @@ pub mod master;
 pub mod worker;
 pub mod trace;
 pub mod ebpf;
+pub mod storage;
+pub mod server;
 
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {

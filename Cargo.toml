@@ -23,3 +23,9 @@ py-spy = { version = "0.4", default-features = false }
 nvml-wrapper = "0.9"
 unwind = { version = "0.4", features = ["ptrace"] }
 libc = "0.2"
+rusqlite = { version = "0.31.0", features = ["bundled"] }
+axum = "0.7"
+serde_json = "1.0"
+tower-http = { version = "0.5", features = ["fs", "cors"] }
+rust-embed = { version = "8.4.0", features = ["interpolate-folder-path"] }
+mime_guess = "2.0"

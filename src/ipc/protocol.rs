@@ -48,6 +48,7 @@ pub enum Message {
         request_id: u64,
         rank: u32,
         target_pid: u32,
+        parent_pid: Option<u32>,
         timestamp: u64,
         threads: Vec<ThreadTrace>,
     },
@@ -60,6 +61,8 @@ pub enum Message {
     // Future expansion
     // IOActivity { ... },
     ForkDetected {
+        worker_id: String,
+        timestamp: u64,
         parent_pid: u32,
         child_pid: u32,
     },
