@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useState, useMemo } from 'react';
 import { Activity, Server, ArrowLeft, Clock, Cpu, Layers } from 'lucide-react';
 import './App.css';
 
@@ -34,10 +34,12 @@ interface TraceResponse {
 }
 
 import { TreeGraph } from './TreeGraph';
+import { ProcessTimeline } from './ProcessTimeline';
 
 function App() {
   const [ranksList, setRanksList] = useState<{worker_id: string, rank: number, pidCount: number}[]>([]);
   const [snapshots, setSnapshots] = useState<SnapshotMarker[]>([]);
+  const [events, setEvents] = useState<any[]>([]);
   
   const [selectedRank, setSelectedRank] = useState<{worker_id: string, rank: number} | null>(null);
   
@@ -48,9 +50,10 @@ function App() {
   useEffect(() => {
     const fetchData = async () => {
       try {
-        const [ranksRes, snapsRes] = await Promise.all([
+        const [ranksRes, snapsRes, eventsRes] = await Promise.all([
           fetch('/api/ranks'),
-          fetch('/api/timeline/snapshots')
+          fetch('/api/timeline/snapshots'),
+          fetch('/api/timeline/events')
         ]);
         
         if (ranksRes.ok) setRanksList(await ranksRes.json());
@@ -59,6 +62,11 @@ function App() {
           // Sort by timestamp
           snaps.sort((a, b) => a.timestamp - b.timestamp);
           setSnapshots(snaps);
+        }
+        if (eventsRes.ok) {
+          const evts: any[] = await eventsRes.json();
+          evts.sort((a, b) => a.timestamp - b.timestamp);
+          setEvents(evts);
         }
       } catch (err) {
         console.error("Failed to fetch timeline data", err);
@@ -146,7 +154,7 @@ function App() {
     </div>
   );
 
-  const renderDetail = () => {
+  const treeData = useMemo(() => {
     if (!selectedRank) return null;
     
     // Filter processes for this rank
@@ -154,7 +162,7 @@ function App() {
 
     // Build forest structure from processes
     // D3 needs a single root node.
-    const treeData: any = {
+    const data: any = {
       name: `Rank ${selectedRank.rank} (${selectedRank.worker_id})`,
       type: 'rank',
       children: []
@@ -166,10 +174,10 @@ function App() {
       procMap.set(p.pid, { 
         name: `Process ${p.pid}`,
         type: 'process',
-        children: p.threads.map(t => ({
+        children: (p.threads || []).map(t => ({
           name: `Thread ${t.tid} ${t.name ? `(${t.name})` : ''}`,
           type: 'thread',
-          children: t.frames.map((f, i) => ({
+          children: (t.frames || []).map((f, i) => ({
             name: `${i.toString().padStart(2, '0')} ${f.function_name}`,
             type: 'frame',
             info: f.is_python ? 'PY' : 'C'
@@ -181,17 +189,34 @@ function App() {
     procMap.forEach(pData => {
       // Find original process to check parent_pid
       const orig = displayProcs.find(p => `Process ${p.pid}` === pData.name);
-      if (orig?.parent_pid && procMap.has(orig.parent_pid)) {
+      
+      // Prevent circular dependencies (e.g. self-referencing parent or loops)
+      let isCycle = false;
+      let curr = orig?.parent_pid;
+      let depth = 0;
+      while (curr && procMap.has(curr) && depth < 50) {
+        if (curr === orig?.pid) { isCycle = true; break; }
+        curr = displayProcs.find(p => p.pid === curr)?.parent_pid;
+        depth++;
+      }
+
+      if (orig?.parent_pid && procMap.has(orig.parent_pid) && !isCycle) {
         procMap.get(orig.parent_pid)!.children.push(pData);
       } else {
-        treeData.children.push(pData);
+        data.children.push(pData);
       }
     });
+    return data;
+  }, [currentTrace, selectedRank]);
 
-    const currentSnap = snapshots[currentSnapshotIndex];
+  const renderDetail = () => {
+    if (!selectedRank) return null;
+
+    const currentSnap = snapshots[currentSnapshotIndex] || snapshots[0];
+    if (!currentSnap) return null; // Safe guard against empty snapshots during fast rendering
 
     return (
-      <div className="animate-in slide-in-from-right-8 duration-300 flex flex-col h-full">
+      <div className="animate-in slide-in-from-right-8 duration-300 flex flex-col h-full min-h-[1200px]">
         <button 
           onClick={() => setSelectedRank(null)}
           className="flex items-center gap-2 text-slate-400 hover:text-white transition-colors mb-6 w-fit px-3 py-1.5 rounded-lg hover:bg-slate-800"
@@ -238,7 +263,11 @@ function App() {
             )}
           </div>
 
-          <div className="flex-1 overflow-hidden bg-slate-900/30">
+          <div className="px-6 pt-6 bg-slate-900/30">
+            <ProcessTimeline events={events.filter(e => e.worker_id === selectedRank.worker_id && (e.rank === selectedRank.rank || e.rank === 0))} />
+          </div>
+
+          <div className="flex-1 flex flex-col min-h-[800px] bg-slate-900/30 relative">
             {loadingTrace ? (
               <div className="flex flex-col items-center justify-center h-full text-slate-400 gap-4">
                 <div className="w-8 h-8 border-4 border-blue-500 border-t-transparent rounded-full animate-spin shadow-[0_0_15px_rgba(59,130,246,0.3)]" />
@@ -273,8 +302,8 @@ function App() {
         </div>
       </header>
 
-      <main className="max-w-[1600px] mx-auto h-[calc(100vh-140px)]">
-        {!selectedRank ? renderHome() : renderDetail()}
+      <main className="flex-1 min-h-0 flex flex-col p-6 overflow-y-auto">
+        {selectedRank ? renderDetail() : renderHome()}
       </main>
     </div>
   );

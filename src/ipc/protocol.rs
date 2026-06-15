@@ -66,4 +66,14 @@ pub enum Message {
         parent_pid: u32,
         child_pid: u32,
     },
+    ExecDetected {
+        worker_id: String,
+        timestamp: u64,
+        pid: u32,
+    },
+    ExitDetected {
+        worker_id: String,
+        timestamp: u64,
+        pid: u32,
+    },
 }

@@ -13,22 +13,21 @@ export function TreeGraph({ data }: { data: TreeNodeData }) {
   const svgRef = useRef<SVGSVGElement>(null);
   const containerRef = useRef<HTMLDivElement>(null);
 
+  // 1. Initialize SVG and Zoom (runs once)
   useEffect(() => {
-    if (!data || !svgRef.current || !containerRef.current) return;
+    if (!svgRef.current || !containerRef.current) return;
 
-    const width = containerRef.current.clientWidth;
     const height = containerRef.current.clientHeight;
 
-    // Clear previous
-    d3.select(svgRef.current).selectAll("*").remove();
-
     const svg = d3.select(svgRef.current)
-      .attr("width", width)
-      .attr("height", height)
+      .attr("width", "100%")
+      .attr("height", "100%")
       .style("background", "transparent");
 
-    // Add zoom container
-    const g = svg.append("g");
+    // Clear previous in case of React StrictMode double invocation
+    svg.selectAll("*").remove();
+
+    const g = svg.append("g").attr("class", "main-group");
 
     const zoom = d3.zoom<SVGSVGElement, unknown>()
       .scaleExtent([0.1, 3])
@@ -37,9 +36,33 @@ export function TreeGraph({ data }: { data: TreeNodeData }) {
       });
 
     svg.call(zoom as any);
-    
-    // Initial transform
     svg.call(zoom.transform as any, d3.zoomIdentity.translate(40, height / 2));
+
+    // Create stable containers for links and nodes
+    g.append("g")
+      .attr("class", "links-group")
+      .attr("fill", "none")
+      .attr("stroke", "#334155")
+      .attr("stroke-width", 1.5);
+
+    g.append("g")
+      .attr("class", "nodes-group")
+      .attr("cursor", "pointer")
+      .attr("pointer-events", "all");
+  }, []);
+
+  // 2. Render and Update Data
+  useEffect(() => {
+    if (!data || !svgRef.current || !containerRef.current) return;
+
+    const height = containerRef.current.clientHeight;
+    const svg = d3.select(svgRef.current);
+    const g = svg.select("g.main-group");
+    const gLink = g.select("g.links-group");
+    const gNode = g.select("g.nodes-group");
+
+    // If for some reason the groups don't exist yet, wait for next render
+    if (g.empty() || gLink.empty() || gNode.empty()) return;
 
     const root = d3.hierarchy<TreeNodeData>(data);
     
@@ -55,19 +78,9 @@ export function TreeGraph({ data }: { data: TreeNodeData }) {
     const dy = 250; // Horizontal spacing
     const tree = d3.tree<TreeNodeData>().nodeSize([dx, dy]);
     
-    // Define the diagonal function for drawing links
     const diagonal = d3.linkHorizontal<any, any>()
       .x((d: any) => d.y)
       .y((d: any) => d.x);
-
-    const gLink = g.append("g")
-      .attr("fill", "none")
-      .attr("stroke", "#334155")
-      .attr("stroke-width", 1.5);
-
-    const gNode = g.append("g")
-      .attr("cursor", "pointer")
-      .attr("pointer-events", "all");
 
     let i = 0;
 
@@ -176,11 +189,10 @@ export function TreeGraph({ data }: { data: TreeNodeData }) {
     (root as any).y0 = 0;
 
     update(root);
-
   }, [data]);
 
   return (
-    <div ref={containerRef} className="w-full h-full relative cursor-move">
+    <div ref={containerRef} className="w-full h-full relative cursor-move flex-1">
       <svg ref={svgRef} className="absolute inset-0" />
       <div className="absolute bottom-4 right-4 text-xs font-mono text-slate-500 bg-slate-900/80 px-2 py-1 rounded border border-slate-700 pointer-events-none">
         Scroll to zoom, drag to pan

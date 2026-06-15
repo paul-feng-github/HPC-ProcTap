@@ -29,6 +29,16 @@ pub enum DbMessage {
         timestamp: u64,
         parent_pid: u32,
         child_pid: u32,
+    },
+    ExecEvent {
+        worker_id: String,
+        timestamp: u64,
+        pid: u32,
+    },
+    ExitEvent {
+        worker_id: String,
+        timestamp: u64,
+        pid: u32,
     }
 }
 
@@ -106,6 +116,16 @@ pub async fn run_master(listen_addr: SocketAddr, continuous_interval: Option<u64
                 DbMessage::ForkEvent { worker_id, timestamp, parent_pid, child_pid } => {
                     if let Err(e) = db.log_lifecycle_event(timestamp, &worker_id, "FORK", parent_pid, child_pid) {
                         println!("Failed to log fork event into DB: {}", e);
+                    }
+                }
+                DbMessage::ExecEvent { worker_id, timestamp, pid } => {
+                    if let Err(e) = db.log_lifecycle_event(timestamp, &worker_id, "EXEC", 0, pid) {
+                        println!("Failed to log exec event into DB: {}", e);
+                    }
+                }
+                DbMessage::ExitEvent { worker_id, timestamp, pid } => {
+                    if let Err(e) = db.log_lifecycle_event(timestamp, &worker_id, "EXIT", 0, pid) {
+                        println!("Failed to log exit event into DB: {}", e);
                     }
                 }
             }
@@ -208,6 +228,22 @@ async fn handle_worker(socket: TcpStream, workers: Arc<Mutex<HashMap<String, mps
                         timestamp,
                         parent_pid,
                         child_pid,
+                    }).await;
+                }
+                Message::ExecDetected { worker_id, timestamp, pid } => {
+                    println!("[eBPF Event] Worker {} detected exec at {}: PID {}", worker_id, timestamp, pid);
+                    let _ = db_tx.send(DbMessage::ExecEvent {
+                        worker_id,
+                        timestamp,
+                        pid,
+                    }).await;
+                }
+                Message::ExitDetected { worker_id, timestamp, pid } => {
+                    println!("[eBPF Event] Worker {} detected exit at {}: PID {}", worker_id, timestamp, pid);
+                    let _ = db_tx.send(DbMessage::ExitEvent {
+                        worker_id,
+                        timestamp,
+                        pid,
                     }).await;
                 }
                 _ => {

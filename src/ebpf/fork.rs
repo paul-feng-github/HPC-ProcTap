@@ -7,7 +7,14 @@ const CN_VAL_PROC: u32 = 0x1;
 const PROC_CN_MCAST_LISTEN: u32 = 1;
 const PROC_EVENT_FORK: u32 = 0x00000001;
 const PROC_EVENT_EXEC: u32 = 0x00000002;
-const PROC_EVENT_EXIT: u32 = 0x00000004;
+const PROC_EVENT_EXIT: u32 = 0x80000000;
+
+#[derive(Debug, Clone, Copy)]
+pub enum KernelEvent {
+    Fork { parent_tgid: u32, child_tgid: u32 },
+    Exec { tgid: u32 },
+    Exit { tgid: u32 },
+}
 
 #[repr(C)]
 struct sockaddr_nl {
@@ -58,17 +65,33 @@ struct fork_event {
 }
 
 #[repr(C)]
+#[derive(Clone, Copy)]
+struct exec_event {
+    process_pid: i32,
+    process_tgid: i32,
+}
+
+#[repr(C)]
+#[derive(Clone, Copy)]
+struct exit_event {
+    process_pid: i32,
+    process_tgid: i32,
+    exit_code: u32,
+    exit_signal: u32,
+}
+
+#[repr(C)]
 struct ListenMsg {
     header: nlmsghdr,
     msg: cn_msg,
     listen: u32,
 }
 
-/// Spawns a background thread listening for Linux process forks natively using
+/// Spawns a background thread listening for Linux process lifecycle natively using
 /// the Netlink Proc Connector. This avoids polling overhead and catches extremely
 /// short-lived processes.
-/// Returns an mpsc::Receiver streaming tuples of (parent_tgid, child_tgid).
-pub fn start_fork_tracer() -> mpsc::Receiver<(u32, u32)> {
+/// Returns an mpsc::Receiver streaming KernelEvents.
+pub fn start_fork_tracer() -> mpsc::Receiver<KernelEvent> {
     let (tx, rx) = mpsc::channel(10000);
     
     thread::spawn(move || {
@@ -136,10 +159,31 @@ pub fn start_fork_tracer() -> mpsc::Receiver<(u32, u32)> {
                                         let fork_offset = ev_offset + std::mem::size_of::<proc_event_header>();
                                         if fork_offset + std::mem::size_of::<fork_event>() <= len as usize {
                                             let fork = &*(buf.as_ptr().add(fork_offset) as *const fork_event);
-                                            // Send (parent_tgid, child_tgid) to the worker
                                             let p = fork.parent_tgid as u32;
                                             let c = fork.child_tgid as u32;
-                                            if let Err(_) = tx.blocking_send((p, c)) {
+                                            if let Err(_) = tx.blocking_send(KernelEvent::Fork { parent_tgid: p, child_tgid: c }) {
+                                                warn!("Fork tracer channel closed, shutting down netlink listener");
+                                                libc::close(sock);
+                                                return;
+                                            }
+                                        }
+                                    } else if evh.what == PROC_EVENT_EXEC {
+                                        let exec_offset = ev_offset + std::mem::size_of::<proc_event_header>();
+                                        if exec_offset + std::mem::size_of::<exec_event>() <= len as usize {
+                                            let exec = &*(buf.as_ptr().add(exec_offset) as *const exec_event);
+                                            let t = exec.process_tgid as u32;
+                                            if let Err(_) = tx.blocking_send(KernelEvent::Exec { tgid: t }) {
+                                                warn!("Fork tracer channel closed, shutting down netlink listener");
+                                                libc::close(sock);
+                                                return;
+                                            }
+                                        }
+                                    } else if evh.what == PROC_EVENT_EXIT {
+                                        let exit_offset = ev_offset + std::mem::size_of::<proc_event_header>();
+                                        if exit_offset + std::mem::size_of::<exit_event>() <= len as usize {
+                                            let exit = &*(buf.as_ptr().add(exit_offset) as *const exit_event);
+                                            let t = exit.process_tgid as u32;
+                                            if let Err(_) = tx.blocking_send(KernelEvent::Exit { tgid: t }) {
                                                 warn!("Fork tracer channel closed, shutting down netlink listener");
                                                 libc::close(sock);
                                                 return;
