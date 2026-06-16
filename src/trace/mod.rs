@@ -11,6 +11,22 @@ pub struct StackTrace {
     pub threads: Vec<crate::ipc::protocol::ThreadTrace>,
 }
 
+fn get_thread_state(pid: u32, tid: u32) -> Option<String> {
+    use std::fs;
+    let stat_str = fs::read_to_string(format!("/proc/{}/task/{}/stat", pid, tid)).ok()?;
+    let parts: Vec<&str> = stat_str.split_whitespace().collect();
+    if parts.len() > 2 {
+        let state_char = parts[2];
+        if state_char == "R" {
+            Some("RUNNING".to_string())
+        } else {
+            Some("IDLE".to_string())
+        }
+    } else {
+        None
+    }
+}
+
 /// Captures both native and Python stacks for a given PID.
 pub fn capture_all_stacks(pid: u32) -> Result<StackTrace> {
     let timestamp = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_millis() as u64;
@@ -25,6 +41,7 @@ pub fn capture_all_stacks(pid: u32) -> Result<StackTrace> {
             name: None,
             py_stack: Vec::new(),
             native_stack: Vec::new(),
+            state: get_thread_state(pid, *tid),
         };
         
         for line in py_stack {
@@ -54,6 +71,7 @@ pub fn capture_all_stacks(pid: u32) -> Result<StackTrace> {
                 name: None,
                 py_stack: Vec::new(),
                 native_stack: Vec::new(),
+                state: get_thread_state(pid, *tid),
             };
             for frame in native_stack {
                 thread_trace.native_stack.push(crate::ipc::protocol::StackFrame {

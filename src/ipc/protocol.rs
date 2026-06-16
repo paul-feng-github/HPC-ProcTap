@@ -21,6 +21,7 @@ pub struct ThreadTrace {
     pub name: Option<String>,
     pub py_stack: Vec<StackFrame>,
     pub native_stack: Vec<StackFrame>,
+    pub state: Option<String>,
 }
 
 #[derive(Serialize, Deserialize, Debug)]

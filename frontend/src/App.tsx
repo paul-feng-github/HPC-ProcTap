@@ -17,6 +17,7 @@ interface FrameDump {
 interface ThreadDump {
   tid: number;
   name: string | null;
+  state?: string | null;
   frames: FrameDump[];
 }
 
@@ -175,7 +176,7 @@ function App() {
         name: `Process ${p.pid}`,
         type: 'process',
         children: (p.threads || []).map(t => ({
-          name: `Thread ${t.tid} ${t.name ? `(${t.name})` : ''}`,
+          name: `Thread ${t.tid} ${t.name ? `(${t.name})` : ''} ${t.state ? `[${t.state}]` : ''}`.trim(),
           type: 'thread',
           children: (t.frames || []).map((f, i) => ({
             name: `${i.toString().padStart(2, '0')} ${f.function_name}`,

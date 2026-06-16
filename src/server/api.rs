@@ -137,6 +137,7 @@ pub struct FrameDump {
 pub struct ThreadDump {
     pub tid: u32,
     pub name: Option<String>,
+    pub state: Option<String>,
     pub frames: Vec<FrameDump>,
 }
 
@@ -162,7 +163,7 @@ async fn get_trace(State(state): State<Arc<AppState>>, Query(query): Query<Trace
     if let Ok(capture_id) = conn.query_row("SELECT id FROM captures WHERE request_id = ?1", [query.req_id], |row| row.get::<_, i64>(0)) {
         let mut stmt = conn.prepare("
             SELECT p.id, p.worker_id, p.rank, p.pid, p.parent_pid,
-                   t.id, t.thread_id, t.thread_name,
+                   t.id, t.thread_id, t.thread_name, t.state,
                    f.is_python, f.function_name
             FROM processes p
             LEFT JOIN threads t ON p.id = t.process_id
@@ -208,15 +209,16 @@ async fn get_trace(State(state): State<Arc<AppState>>, Query(query): Query<Trace
                     }
                     let t_tid: u32 = row.get(6).unwrap();
                     let t_name: Option<String> = row.get(7).unwrap_or(None);
+                    let t_state: Option<String> = row.get(8).unwrap_or(None);
                     current_thread_id = Some(t_id_val);
                     current_thread = Some(ThreadDump {
-                        tid: t_tid, name: t_name, frames: Vec::new()
+                        tid: t_tid, name: t_name, state: t_state, frames: Vec::new()
                     });
                 }
                 
-                let is_python: Option<bool> = row.get(8).unwrap_or(None);
+                let is_python: Option<bool> = row.get(9).unwrap_or(None);
                 if let Some(is_py) = is_python {
-                    let function_name: String = row.get(9).unwrap();
+                    let function_name: String = row.get(10).unwrap();
                     if let Some(curr_t) = current_thread.as_mut() {
                         curr_t.frames.push(FrameDump { is_python: is_py, function_name });
                     }

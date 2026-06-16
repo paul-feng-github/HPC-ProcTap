@@ -206,7 +206,7 @@ async fn handle_worker(socket: TcpStream, workers: Arc<Mutex<HashMap<String, mps
                     println!("Target PID: {}, Captured at: {}", target_pid, dt);
                     
                     for thread in threads {
-                        println!("  Process {} -> Thread {} (Name: {:?}):", target_pid, thread.tid, thread.name);
+                        println!("  Process {} -> Thread {} (Name: {:?}) State: [{:?}]:", target_pid, thread.tid, thread.name, thread.state.as_deref().unwrap_or("UNKNOWN"));
                         if !thread.py_stack.is_empty() {
                             println!("    Python Stack:");
                             for frame in thread.py_stack {

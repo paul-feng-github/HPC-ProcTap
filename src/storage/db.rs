@@ -46,6 +46,7 @@ impl TraceDb {
                 process_id INTEGER NOT NULL,
                 thread_id INTEGER NOT NULL,
                 thread_name TEXT,
+                state TEXT,
                 FOREIGN KEY(process_id) REFERENCES processes(id)
             );
             
@@ -62,6 +63,8 @@ impl TraceDb {
             CREATE INDEX IF NOT EXISTS idx_threads_process_id ON threads(process_id);
             CREATE INDEX IF NOT EXISTS idx_frames_thread_id ON frames(thread_id);
         ")?;
+        
+        let _ = conn.execute("ALTER TABLE threads ADD COLUMN state TEXT", []);
         Ok(())
     }
 
@@ -96,8 +99,8 @@ impl TraceDb {
 
         for thread in &trace.threads {
             tx.execute(
-                "INSERT INTO threads (process_id, thread_id, thread_name) VALUES (?1, ?2, ?3)",
-                params![process_id, thread.tid, thread.name],
+                "INSERT INTO threads (process_id, thread_id, thread_name, state) VALUES (?1, ?2, ?3, ?4)",
+                params![process_id, thread.tid, thread.name, thread.state],
             )?;
             let db_thread_id = tx.last_insert_rowid();
 
