@@ -42,8 +42,9 @@ export function TreeGraph({ data }: { data: TreeNodeData }) {
     g.append("g")
       .attr("class", "links-group")
       .attr("fill", "none")
-      .attr("stroke", "#334155")
-      .attr("stroke-width", 1.5);
+      .attr("stroke", "var(--border-focus)")
+      .attr("stroke-width", 1.5)
+      .attr("opacity", 0.6);
 
     g.append("g")
       .attr("class", "nodes-group")
@@ -114,22 +115,31 @@ export function TreeGraph({ data }: { data: TreeNodeData }) {
           update(d);
         });
 
+      // Filters for glow effect
+      const defs = svg.append("defs");
+      const filter = defs.append("filter").attr("id", "glow");
+      filter.append("feGaussianBlur").attr("stdDeviation", "3").attr("result", "coloredBlur");
+      const feMerge = filter.append("feMerge");
+      feMerge.append("feMergeNode").attr("in", "coloredBlur");
+      feMerge.append("feMergeNode").attr("in", "SourceGraphic");
+
       // Circles for nodes
       nodeEnter.append("circle")
-        .attr("r", 6)
+        .attr("r", 5)
         .attr("fill", (d: any) => {
-          if (d.data.type === 'process') return '#3b82f6';
-          if (d.data.type === 'thread') return '#22c55e';
-          if (d.data.type === 'frame') return d.data.info === 'PY' ? '#eab308' : '#94a3b8';
-          return '#a855f7';
+          if (d.data.type === 'process') return 'var(--accent-blue)';
+          if (d.data.type === 'thread') return 'var(--accent-green)';
+          if (d.data.type === 'frame') return d.data.info === 'PY' ? 'var(--accent-yellow)' : 'var(--text-muted)';
+          return 'var(--accent-purple)';
         })
-        .attr("stroke", "#1e293b")
-        .attr("stroke-width", 2);
+        .attr("stroke", "var(--bg-app)")
+        .attr("stroke-width", 2)
+        .style("filter", "url(#glow)");
 
       // Labels
       nodeEnter.append("text")
         .attr("dy", "0.31em")
-        .attr("x", (d: any) => (d.children || d._children) ? -10 : 10)
+        .attr("x", (d: any) => (d.children || d._children) ? -12 : 12)
         .attr("text-anchor", (d: any) => (d.children || d._children) ? "end" : "start")
         .text((d: any) => {
           if (d.data.type === 'frame' && d.data.info) {
@@ -138,13 +148,14 @@ export function TreeGraph({ data }: { data: TreeNodeData }) {
           return d.data.name;
         })
         .attr("fill", (d: any) => {
-          if (d.data.type === 'process') return '#93c5fd';
-          if (d.data.type === 'thread') return '#86efac';
-          if (d.data.type === 'frame') return d.data.info === 'PY' ? '#fef08a' : '#cbd5e1';
-          return '#d8b4fe';
+          if (d.data.type === 'process') return 'var(--accent-blue)';
+          if (d.data.type === 'thread') return 'var(--accent-green)';
+          if (d.data.type === 'frame') return d.data.info === 'PY' ? 'var(--accent-yellow)' : 'var(--text-main)';
+          return 'var(--accent-purple)';
         })
-        .style("font-family", "monospace")
-        .style("font-size", "12px");
+        .style("font-family", "var(--mono)")
+        .style("font-size", "12px")
+        .style("text-shadow", "0 2px 4px rgba(0,0,0,0.8)");
 
       node.merge(nodeEnter).transition(transition as any)
         .attr("transform", (d: any) => `translate(${d.y},${d.x})`)
@@ -192,9 +203,9 @@ export function TreeGraph({ data }: { data: TreeNodeData }) {
   }, [data]);
 
   return (
-    <div ref={containerRef} className="w-full h-full relative cursor-move flex-1">
+    <div ref={containerRef} className="w-full h-full relative cursor-move flex-1 min-h-0 bg-[var(--bg-app)]">
       <svg ref={svgRef} className="absolute inset-0" />
-      <div className="absolute bottom-4 right-4 text-xs font-mono text-slate-500 bg-slate-900/80 px-2 py-1 rounded border border-slate-700 pointer-events-none">
+      <div className="absolute bottom-4 right-4 text-[11px] font-mono text-[var(--text-muted)] bg-[#000]/40 px-3 py-1.5 rounded-md border border-white/5 pointer-events-none backdrop-blur-sm">
         Scroll to zoom, drag to pan
       </div>
     </div>

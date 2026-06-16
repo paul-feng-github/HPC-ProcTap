@@ -84,6 +84,17 @@ pub fn capture_all_stacks(pid: u32) -> Result<StackTrace> {
         }
     }
 
+    // Deterministic sort: Main thread (tid == pid) first, then by tid ascending
+    threads.sort_by(|a, b| {
+        if a.tid == pid && b.tid != pid {
+            std::cmp::Ordering::Less
+        } else if b.tid == pid && a.tid != pid {
+            std::cmp::Ordering::Greater
+        } else {
+            a.tid.cmp(&b.tid)
+        }
+    });
+
     Ok(StackTrace { 
         timestamp,
         threads,
