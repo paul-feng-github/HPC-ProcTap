@@ -79,7 +79,7 @@ impl TraceDb {
         // Ensure capture exists
         tx.execute(
             "INSERT OR IGNORE INTO captures (timestamp, request_id, trigger_type) VALUES (?1, ?2, 'periodic')",
-            params![std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_secs(), trace.request_id],
+            params![std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_millis() as u64, trace.request_id],
         )?;
 
         let capture_id: i64 = tx.query_row(

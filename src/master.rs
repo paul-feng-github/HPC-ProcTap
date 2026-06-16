@@ -65,7 +65,7 @@ pub async fn run_master(listen_addr: SocketAddr, continuous_interval: Option<u64
         let mut sigusr1 = signal(SignalKind::user_defined1()).unwrap();
         loop {
             sigusr1.recv().await;
-            let req_id = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_secs();
+            let req_id = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_millis() as u64;
             let regex_filter = if filter_idle { Some(r"(?i)idle".to_string()) } else { None };
             println!("Received SIGUSR1, triggering stack trace capture on all workers (req_id: {})...", req_id);
             let mut workers_guard = workers_clone.lock().await;
@@ -88,7 +88,7 @@ pub async fn run_master(listen_addr: SocketAddr, continuous_interval: Option<u64
             timer.tick().await; 
             loop {
                 timer.tick().await;
-                let req_id = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_secs();
+                let req_id = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_millis() as u64;
                 let regex_filter = if filter_idle { Some(r"(?i)idle".to_string()) } else { None };
                 println!("Continuous mode: triggering stack trace capture on all workers (req_id: {})...", req_id);
                 let mut workers_guard = workers_clone.lock().await;

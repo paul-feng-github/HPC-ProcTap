@@ -125,7 +125,7 @@ pub async fn run_worker(master_addr: SocketAddr, worker_id: String, _gpu_id: u32
                             // Stream Fork Event
                             let fork_msg = Message::ForkDetected {
                                 worker_id: worker_id.clone(),
-                                timestamp: std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_secs(),
+                                timestamp: std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_millis() as u64,
                                 parent_pid: parent_tgid,
                                 child_pid: child_tgid,
                             };
@@ -166,7 +166,7 @@ pub async fn run_worker(master_addr: SocketAddr, worker_id: String, _gpu_id: u32
                             println!("eBPF Netlink Tracer: Detected EXEC on tracked PID {}", tgid);
                             let exec_msg = Message::ExecDetected {
                                 worker_id: worker_id.clone(),
-                                timestamp: std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_secs(),
+                                timestamp: std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_millis() as u64,
                                 pid: tgid,
                             };
                             if let Ok(exec_bytes) = bincode::serialize(&exec_msg) {
@@ -180,7 +180,7 @@ pub async fn run_worker(master_addr: SocketAddr, worker_id: String, _gpu_id: u32
                             println!("eBPF Netlink Tracer: Detected EXIT on tracked PID {}", tgid);
                             let exit_msg = Message::ExitDetected {
                                 worker_id: worker_id.clone(),
-                                timestamp: std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_secs(),
+                                timestamp: std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_millis() as u64,
                                 pid: tgid,
                             };
                             if let Ok(exit_bytes) = bincode::serialize(&exit_msg) {

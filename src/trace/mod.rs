@@ -13,7 +13,7 @@ pub struct StackTrace {
 
 /// Captures both native and Python stacks for a given PID.
 pub fn capture_all_stacks(pid: u32) -> Result<StackTrace> {
-    let timestamp = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_secs();
+    let timestamp = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_millis() as u64;
     let native_stacks = native::capture_native_stack(pid)?;
     let python_stacks = python::capture_python_stack(pid)?;
     
